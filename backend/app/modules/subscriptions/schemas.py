@@ -19,11 +19,13 @@ from app.core.schemas import (
     reject_explicit_nulls,
 )
 from app.modules.payments.schemas import BalanceSummarySchema
+from app.modules.plans.schemas import PlanCreateRequest
 
 
 class SubscriptionCreateRequest(BaseModel):
     customer_id: uuid.UUID
-    plan_id: uuid.UUID
+    plan_id: uuid.UUID | None = None
+    custom_plan: PlanCreateRequest | None = None
     agreed_price: Decimal | None = Field(
         default=None,
         ge=0,
@@ -43,6 +45,12 @@ class SubscriptionCreateRequest(BaseModel):
     @classmethod
     def clean_note(cls, v: str | None) -> str | None:
         return clean_optional_text(v)
+
+    @model_validator(mode="after")
+    def validate_plan_source(self) -> "SubscriptionCreateRequest":
+        if (self.plan_id is None) == (self.custom_plan is None):
+            raise ValueError("Provide either plan_id or custom_plan, not both.")
+        return self
 
 
 class SubscriptionUpdateRequest(BaseModel):

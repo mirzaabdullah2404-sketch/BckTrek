@@ -78,6 +78,39 @@ def test_subscription_validation_without_db() -> None:
         == 422
     )
 
+    # Neither or both plan_id and custom_plan -> 422
+    assert (
+        client.post(
+            "/api/v1/subscriptions",
+            headers=headers,
+            json={"customer_id": str(uuid.uuid4())},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/subscriptions",
+            headers=headers,
+            json={
+                "customer_id": str(uuid.uuid4()),
+                "plan_id": str(uuid.uuid4()),
+                "custom_plan": {"name": "Custom", "default_price": "1000.00"},
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/v1/subscriptions",
+            headers=headers,
+            json={
+                "customer_id": str(uuid.uuid4()),
+                "custom_plan": {"name": "   ", "default_price": "-10.00"},
+            },
+        ).status_code
+        == 422
+    )
+
 
 def test_compute_fee_status_unit_cases() -> None:
     # Free scholarship plan -> always paid
@@ -372,3 +405,113 @@ def test_subscriptions_lifecycle_pricing_exit_summary_and_rls() -> None:
         ).status_code
         == 404
     )
+
+
+
+@pytest.mark.integration
+def test_build_custom_plan_atomically_and_customer_list_summary() -> None:
+    _require_live_postgres()
+    client = TestClient(app)
+    suffix = uuid.uuid4().hex[:8]
+
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "business_name": f"Build Plan Academy {suffix}",
+            "email": f"build-plan-{suffix}@example.com",
+            "password": "StrongPassword123!",
+        },
+    )
+    assert reg.status_code == 201, reg.text
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    child_one = client.post(
+        "/api/v1/customers",
+        headers=headers,
+        json={"full_name": "Child One", "phone": "03001110001", "guardian_phone": "03009990000"},
+    ).json()
+    child_two = client.post(
+        "/api/v1/customers",
+        headers=headers,
+        json={"full_name": "Child Two", "phone": "03001110002", "guardian_phone": "03009990000"},
+    ).json()
+
+    # Before assigning plans, list_customers reports active_subscription=None
+    initial_list = {
+        row["id"]: row for row in client.get("/api/v1/customers", headers=headers).json()
+    }
+    assert initial_list[child_one["id"]]["active_subscription"] is None
+    assert initial_list[child_two["id"]]["active_subscription"] is None
+
+    # Create a custom plan on the spot and assign with a sibling override price
+    custom_sub_resp = client.post(
+        "/api/v1/subscriptions",
+        headers=headers,
+        json={
+            "customer_id": child_one["id"],
+            "custom_plan": {
+                "name": "Custom Sibling Track",
+                "default_price": "5000.00",
+                "billing_cycle_days": 30,
+            },
+            "agreed_price": "4000.00",
+            "discount_note": "Sibling custom rate",
+        },
+    )
+    assert custom_sub_resp.status_code == 201, custom_sub_resp.text
+    custom_sub = custom_sub_resp.json()
+    assert custom_sub["plan_name"] == "Custom Sibling Track"
+    assert custom_sub["agreed_price"] == "4000.00"
+
+    # Stored plan is persisted and reusable in /plans
+    stored_plans = client.get("/api/v1/plans", headers=headers).json()
+    assert len(stored_plans) == 1
+    assert stored_plans[0]["id"] == custom_sub["plan_id"]
+    assert stored_plans[0]["name"] == "Custom Sibling Track"
+    assert stored_plans[0]["default_price"] == "5000.00"
+
+    # Customer list shows Child One's active_subscription and Child Two still unassigned
+    mid_list = {
+        row["id"]: row for row in client.get("/api/v1/customers", headers=headers).json()
+    }
+    assert mid_list[child_one["id"]]["active_subscription"]["plan_name"] == "Custom Sibling Track"
+    assert mid_list[child_one["id"]]["active_subscription"]["agreed_price"] == "4000.00"
+    assert mid_list[child_two["id"]]["active_subscription"] is None
+
+    # Atomicity: if child_one already has a subscription, custom_plan must roll back with 0 orphan plans
+    conflict_custom = client.post(
+        "/api/v1/subscriptions",
+        headers=headers,
+        json={
+            "customer_id": child_one["id"],
+            "custom_plan": {"name": "Orphan Check Plan", "default_price": "3000.00"},
+        },
+    )
+    assert conflict_custom.status_code == 409
+    assert [p["name"] for p in client.get("/api/v1/plans", headers=headers).json()] == [
+        "Custom Sibling Track"
+    ]
+
+    # Duplicate active plan name on custom_plan -> 409
+    dup_plan = client.post(
+        "/api/v1/subscriptions",
+        headers=headers,
+        json={
+            "customer_id": child_two["id"],
+            "custom_plan": {"name": "Custom Sibling Track", "default_price": "5000.00"},
+        },
+    )
+    assert dup_plan.status_code == 409
+
+    # Assign stored plan to Child Two succeeds cleanly
+    stored_assign = client.post(
+        "/api/v1/subscriptions",
+        headers=headers,
+        json={"customer_id": child_two["id"], "plan_id": stored_plans[0]["id"]},
+    )
+    assert stored_assign.status_code == 201
+    final_list = {
+        row["id"]: row for row in client.get("/api/v1/customers", headers=headers).json()
+    }
+    assert final_list[child_two["id"]]["active_subscription"]["plan_name"] == "Custom Sibling Track"
+    assert final_list[child_two["id"]]["active_subscription"]["agreed_price"] == "5000.00"

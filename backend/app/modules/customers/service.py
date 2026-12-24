@@ -23,14 +23,48 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _build_active_subscription_summary(
+    sub: Subscription | None,
+    plan_name: str | None,
+) -> ActiveSubscriptionSummary | None:
+    if sub is None or plan_name is None:
+        return None
+    return ActiveSubscriptionSummary(
+        id=sub.id,
+        plan_id=sub.plan_id,
+        plan_name=plan_name,
+        agreed_price=sub.agreed_price,
+        discount_note=sub.discount_note,
+        status=sub.status,
+    )
+
+
 def list_customers(
     db: Session,
     tenant_id: uuid.UUID,
     status_filter: Literal["active", "inactive", "all"] = "active",
     q: str | None = None,
 ) -> list[CustomerResponse]:
-    """List students with dual-layer tenant isolation, status filter, and name/phone search."""
-    stmt = select(Customer).where(Customer.tenant_id == tenant_id)
+    """List students with dual-layer tenant isolation, active plan summary, and search."""
+    stmt = (
+        select(Customer, Subscription, Plan.name)
+        .outerjoin(
+            Subscription,
+            and_(
+                Subscription.tenant_id == Customer.tenant_id,
+                Subscription.customer_id == Customer.id,
+                Subscription.status.in_(ACTIVE_SUBSCRIPTION_STATUSES),
+            ),
+        )
+        .outerjoin(
+            Plan,
+            and_(
+                Plan.tenant_id == Subscription.tenant_id,
+                Plan.id == Subscription.plan_id,
+            ),
+        )
+        .where(Customer.tenant_id == tenant_id)
+    )
     if status_filter != "all":
         stmt = stmt.where(Customer.status == status_filter)
 
@@ -54,8 +88,16 @@ def list_customers(
         stmt = stmt.where(or_(*predicates))
 
     stmt = stmt.order_by(Customer.created_at.desc(), Customer.id.desc()).limit(500)
-    rows = db.scalars(stmt).all()
-    return [CustomerResponse.model_validate(row) for row in rows]
+    rows = db.execute(stmt).all()
+    results: list[CustomerResponse] = []
+    for customer, sub, plan_name in rows:
+        base = CustomerResponse.model_validate(customer)
+        results.append(
+            base.model_copy(
+                update={"active_subscription": _build_active_subscription_summary(sub, plan_name)}
+            )
+        )
+    return results
 
 
 def get_customer_detail(
@@ -90,19 +132,10 @@ def get_customer_detail(
         )
 
     customer, sub, plan_name = row
-    active_sub = None
-    if sub is not None and plan_name is not None:
-        active_sub = ActiveSubscriptionSummary(
-            id=sub.id,
-            plan_id=sub.plan_id,
-            plan_name=plan_name,
-            agreed_price=sub.agreed_price,
-            discount_note=sub.discount_note,
-            status=sub.status,
-        )
+    active_sub = _build_active_subscription_summary(sub, plan_name)
 
     base = CustomerResponse.model_validate(customer)
-    return CustomerDetailResponse(**base.model_dump(), active_subscription=active_sub)
+    return CustomerDetailResponse(**base.model_dump(exclude={"active_subscription"}), active_subscription=active_sub)
 
 
 def create_customer(

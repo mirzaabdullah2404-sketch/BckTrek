@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ApiError, apiRequest } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { validateMoneyInput } from "../../lib/money";
+import { AssignPlanModal } from "../subscriptions/AssignPlanModal";
 
 export interface Plan {
   id: string;
@@ -30,6 +31,7 @@ export function PlansPage() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set());
+  const [assignPlanTarget, setAssignPlanTarget] = useState<Plan | null>(null);
 
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -240,6 +242,16 @@ export function PlansPage() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-right space-x-2">
+                      {plan.is_active && (
+                        <button
+                          type="button"
+                          disabled={isToggling}
+                          onClick={() => setAssignPlanTarget(plan)}
+                          className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                        >
+                          Assign to Student
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={isToggling}
@@ -350,6 +362,16 @@ export function PlansPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {assignPlanTarget && (
+        <AssignPlanModal
+          initialPlan={assignPlanTarget}
+          onClose={() => setAssignPlanTarget(null)}
+          onSaved={() => {
+            setAssignPlanTarget(null);
+          }}
+        />
       )}
     </div>
   );

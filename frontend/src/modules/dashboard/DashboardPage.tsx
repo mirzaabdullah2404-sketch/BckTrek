@@ -6,6 +6,7 @@ import { useAuth } from "../../lib/auth";
 import { feeStatusBadgeClass, feeStatusLabel } from "../../lib/feeStatus";
 import { compareMoney, formatCurrency } from "../../lib/money";
 import { RecordPaymentDrawer } from "../payments/RecordPaymentDrawer";
+import { AssignPlanModal } from "../subscriptions/AssignPlanModal";
 import type { DashboardExitBalance, DashboardStudentRow, DashboardSummary, DashboardTab } from "./types";
 
 const DASHBOARD_TABS: Array<{ key: DashboardTab; label: string }> = [
@@ -33,6 +34,10 @@ export function DashboardPage() {
   const [rows, setRows] = useState<DashboardStudentRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [planTarget, setPlanTarget] = useState<{
+    customerId: string;
+    customerName: string;
+  } | null>(null);
 
   const [drawerRow, setDrawerRow] = useState<{
     subscriptionId: string;
@@ -316,6 +321,20 @@ export function DashboardPage() {
                               : "Settle Exit Balance"}
                           </button>
                         ))}
+                        {row.subscription_id === null && tab !== "former" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPlanTarget({
+                                customerId: row.customer_id,
+                                customerName: row.full_name,
+                              })
+                            }
+                            className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800"
+                          >
+                            Build Plan
+                          </button>
+                        )}
                         <Link
                           to={`/customers/${row.customer_id}`}
                           className="inline-block rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
@@ -344,6 +363,18 @@ export function DashboardPage() {
           onRecorded={() => {
             setDrawerRow(null);
             loadDashboard(tab, { silent: true });
+          }}
+        />
+      )}
+
+      {planTarget && (
+        <AssignPlanModal
+          customerId={planTarget.customerId}
+          customerName={planTarget.customerName}
+          onClose={() => setPlanTarget(null)}
+          onSaved={() => {
+            setPlanTarget(null);
+            void loadDashboard(tab, { silent: true });
           }}
         />
       )}

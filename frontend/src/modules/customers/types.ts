@@ -17,6 +17,7 @@ export interface Customer {
   status: "active" | "inactive";
   notes: string | null;
   created_at: string;
+  active_subscription?: ActiveSubscriptionSummary | null;
 }
 
 export interface CustomerDetail extends Customer {

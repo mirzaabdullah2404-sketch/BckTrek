@@ -115,7 +115,8 @@ class CustomerResponse(BaseModel):
     status: str
     notes: str | None
     created_at: datetime
+    active_subscription: ActiveSubscriptionSummary | None = None
 
 
 class CustomerDetailResponse(CustomerResponse):
-    active_subscription: ActiveSubscriptionSummary | None = None
+    pass

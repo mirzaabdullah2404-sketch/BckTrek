@@ -17,6 +17,7 @@ from app.modules.payments.balance import (
     is_cancelled_in_current_period,
 )
 from app.modules.plans.models import Plan
+from app.modules.plans.service import _raise_on_duplicate_plan_name
 from app.modules.subscriptions.models import ACTIVE_SUBSCRIPTION_STATUSES, Subscription
 from app.modules.subscriptions.schemas import (
     ExitSummaryResponse,
@@ -75,23 +76,25 @@ def create_subscription(
     tenant_id: uuid.UUID,
     payload: SubscriptionCreateRequest,
 ) -> SubscriptionResponse:
-    """Assign an active plan to an active customer, enforcing global lock hierarchy."""
-    # Lock order: Plan -> Customer -> Subscription
-    plan = db.scalars(
-        select(Plan)
-        .where(Plan.id == payload.plan_id, Plan.tenant_id == tenant_id)
-        .with_for_update(read=True)
-    ).one_or_none()
-    if plan is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Plan not found.",
-        )
-    if not plan.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Cannot assign an archived plan.",
-        )
+    """Assign an existing plan or atomically create a custom plan and assign it."""
+    plan: Plan | None = None
+    if payload.plan_id is not None:
+        # Global lock order for existing records: Plan -> Customer -> Subscription
+        plan = db.scalars(
+            select(Plan)
+            .where(Plan.id == payload.plan_id, Plan.tenant_id == tenant_id)
+            .with_for_update(read=True)
+        ).one_or_none()
+        if plan is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Plan not found.",
+            )
+        if not plan.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot assign an archived plan.",
+            )
 
     customer = db.scalars(
         select(Customer)
@@ -109,25 +112,42 @@ def create_subscription(
             detail="Cannot assign a subscription to an inactive customer.",
         )
 
-    agreed_price = (
-        payload.agreed_price if payload.agreed_price is not None else plan.default_price
-    )
-    sub = Subscription(
-        tenant_id=tenant_id,
-        customer_id=customer.id,
-        plan_id=plan.id,
-        agreed_price=agreed_price,
-        discount_note=payload.discount_note,
-        billing_anchor_day=1,
-        status="active",
-    )
+    sub: Subscription | None = None
     try:
         with db.begin_nested():
+            if payload.custom_plan is not None:
+                plan = Plan(
+                    tenant_id=tenant_id,
+                    name=payload.custom_plan.name,
+                    default_price=payload.custom_plan.default_price,
+                    billing_cycle_days=payload.custom_plan.billing_cycle_days,
+                    is_active=True,
+                )
+                db.add(plan)
+                db.flush()
+
+            assert plan is not None
+            agreed_price = (
+                payload.agreed_price if payload.agreed_price is not None else plan.default_price
+            )
+            sub = Subscription(
+                tenant_id=tenant_id,
+                customer_id=customer.id,
+                plan_id=plan.id,
+                agreed_price=agreed_price,
+                discount_note=payload.discount_note,
+                billing_anchor_day=1,
+                status="active",
+            )
             db.add(sub)
             db.flush()
     except IntegrityError as exc:
-        if sub in db:
+        if sub is not None and sub in db:
             db.expunge(sub)
+        if payload.custom_plan is not None and plan is not None and plan in db:
+            db.expunge(plan)
+        if payload.custom_plan is not None:
+            _raise_on_duplicate_plan_name(exc)
         if is_unique_violation(exc, "uq_subscriptions_one_active_per_customer"):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -135,6 +155,7 @@ def create_subscription(
             ) from exc
         raise
 
+    assert plan is not None and sub is not None
     db.refresh(sub)
     return _to_response(sub, plan.name)
 

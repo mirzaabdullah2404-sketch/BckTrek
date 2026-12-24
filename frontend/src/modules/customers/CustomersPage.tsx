@@ -5,6 +5,7 @@ import { ApiError, apiRequest } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { feeStatusLabel } from "../../lib/feeStatus";
 import { compareMoney, formatCurrency } from "../../lib/money";
+import { AssignPlanModal } from "../subscriptions/AssignPlanModal";
 import type { ExitSummary } from "../subscriptions/types";
 import type { Customer, CustomerDetail } from "./types";
 
@@ -28,6 +29,7 @@ export function CustomersPage() {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [planTarget, setPlanTarget] = useState<Customer | null>(null);
 
   const [leaveStudent, setLeaveStudent] = useState<Customer | null>(null);
   const [leaveTarget, setLeaveTarget] = useState<CustomerDetail | null>(null);
@@ -128,8 +130,7 @@ export function CustomersPage() {
     setFormModalOpen(true);
   }
 
-  async function handleSaveCustomer(e: FormEvent) {
-    e.preventDefault();
+  async function saveCustomerAndMaybeBuildPlan(openPlanBuilder: boolean) {
     setFormError(null);
 
     const trimmedName = fullName.trim();
@@ -151,13 +152,14 @@ export function CustomersPage() {
         guardian_phone: guardianPhone.trim() || null,
         notes: notes.trim() || null,
       };
+      let createdCustomer: Customer | null = null;
       if (editingCustomer) {
         await apiRequest<Customer>(`/api/v1/customers/${editingCustomer.id}`, {
           method: "PATCH",
           body: JSON.stringify(payload),
         });
       } else {
-        await apiRequest<Customer>("/api/v1/customers", {
+        createdCustomer = await apiRequest<Customer>("/api/v1/customers", {
           method: "POST",
           body: JSON.stringify(payload),
         });
@@ -168,11 +170,19 @@ export function CustomersPage() {
       } else {
         await fetchCustomers();
       }
+      if (openPlanBuilder && createdCustomer) {
+        setPlanTarget(createdCustomer);
+      }
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Failed to save student.");
     } finally {
       setSaving(false);
     }
+  }
+
+  async function handleSaveCustomer(e: FormEvent) {
+    e.preventDefault();
+    await saveCustomerAndMaybeBuildPlan(false);
   }
 
   async function openLeaveModal(customer: Customer) {
@@ -348,6 +358,7 @@ export function CustomersPage() {
             <thead className="border-b border-slate-200 bg-slate-50 text-xs uppercase text-slate-500">
               <tr>
                 <th className="px-4 py-3 font-medium">Student</th>
+                <th className="px-4 py-3 font-medium">Plan</th>
                 <th className="px-4 py-3 font-medium">Phone</th>
                 <th className="px-4 py-3 font-medium">Guardian</th>
                 <th className="px-4 py-3 font-medium">Status</th>
@@ -357,6 +368,7 @@ export function CustomersPage() {
             <tbody className="divide-y divide-slate-200">
               {customers.map((customer) => {
                 const busy = mutatingIds.has(customer.id);
+                const activeSub = customer.active_subscription ?? null;
                 return (
                   <tr key={customer.id} className="hover:bg-slate-50">
                     <td className="px-4 py-3 font-medium text-slate-900">
@@ -366,6 +378,20 @@ export function CustomersPage() {
                       >
                         {customer.full_name}
                       </Link>
+                    </td>
+                    <td className="px-4 py-3">
+                      {activeSub ? (
+                        <div>
+                          <div className="font-medium text-slate-900">{activeSub.plan_name}</div>
+                          <div className="text-xs text-slate-500">
+                            {formatCurrency(activeSub.agreed_price, currency)}/mo
+                          </div>
+                        </div>
+                      ) : customer.status === "active" ? (
+                        <span className="text-xs text-slate-400">No plan assigned</span>
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-slate-700">{customer.phone}</td>
                     <td className="px-4 py-3 text-slate-600">
@@ -393,40 +419,62 @@ export function CustomersPage() {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-right space-x-2">
-                      <Link
-                        to={`/customers/${customer.id}`}
-                        className="inline-block rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        View
-                      </Link>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => openEditModal(customer)}
-                        className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-                      >
-                        Edit
-                      </button>
-                      {customer.status === "active" ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => openLeaveModal(customer)}
-                          className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                    <td className="px-4 py-3 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {customer.status === "active" && !activeSub && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setPlanTarget(customer)}
+                            className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                          >
+                            Build Plan
+                          </button>
+                        )}
+                        {customer.status === "active" && activeSub && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setPlanTarget(customer)}
+                            className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            Edit Fee
+                          </button>
+                        )}
+                        <Link
+                          to={`/customers/${customer.id}`}
+                          className="inline-block rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
                         >
-                          Mark as Left
-                        </button>
-                      ) : (
+                          View
+                        </Link>
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={() => handleReactivate(customer)}
+                          onClick={() => openEditModal(customer)}
                           className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
                         >
-                          Reactivate
+                          Edit
                         </button>
-                      )}
+                        {customer.status === "active" ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => openLeaveModal(customer)}
+                            className="rounded-md border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            Mark as Left
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleReactivate(customer)}
+                            className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                          >
+                            Reactivate
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
@@ -533,7 +581,7 @@ export function CustomersPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
                 <button
                   type="button"
                   disabled={saving}
@@ -542,6 +590,16 @@ export function CustomersPage() {
                 >
                   Cancel
                 </button>
+                {!editingCustomer && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void saveCustomerAndMaybeBuildPlan(true)}
+                    className="rounded-lg border border-slate-900 px-4 py-2 text-sm font-medium text-slate-900 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    {saving ? "Saving..." : "Save & Build Plan"}
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={saving}
@@ -639,6 +697,18 @@ export function CustomersPage() {
             </form>
           </div>
         </div>
+      )}
+      {planTarget && (
+        <AssignPlanModal
+          customerId={planTarget.id}
+          customerName={planTarget.full_name}
+          existingSubscription={planTarget.active_subscription ?? null}
+          onClose={() => setPlanTarget(null)}
+          onSaved={() => {
+            setPlanTarget(null);
+            void fetchCustomers();
+          }}
+        />
       )}
     </div>
   );

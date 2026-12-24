@@ -304,7 +304,7 @@ export function CustomerDetailPage() {
                 onClick={() => setAssignModalMode("create")}
                 className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
               >
-                Assign Plan
+                Build Plan
               </button>
             ) : null}
           </div>
