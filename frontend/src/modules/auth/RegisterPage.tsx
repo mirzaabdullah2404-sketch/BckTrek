@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
+import { PasswordInput } from "../../lib/PasswordInput";
 import { ApiError } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 
@@ -110,16 +111,14 @@ export function RegisterPage() {
             <label htmlFor="reg_password" className="block text-sm font-medium text-slate-700">
               Password
             </label>
-            <input
+            <PasswordInput
               id="reg_password"
-              type="password"
               required
               minLength={8}
               maxLength={72}
               autoComplete="new-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-900 focus:outline-none"
+              onChange={setPassword}
               placeholder="At least 8 characters"
             />
           </div>

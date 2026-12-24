@@ -22,6 +22,8 @@ export interface User {
   tenant_id: string;
   email: string;
   role: string;
+  email_verified: boolean;
+  email_verified_at: string | null;
 }
 
 export interface Workspace {
@@ -68,6 +70,7 @@ interface AuthContextValue {
   isInitializing: boolean;
   bootstrapError: string | null;
   retryBootstrap: () => void;
+  refreshMe: () => Promise<void>;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => void;
@@ -202,6 +205,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setBootstrapAttempt((n) => n + 1);
   }, []);
 
+  const refreshMe = useCallback(async () => {
+    if (!token) return;
+    const me = await apiRequest<MeResponse>("/api/v1/auth/me");
+    hydratedTokenRef.current = token;
+    setUser(me.user);
+    setWorkspaceState(me.workspace);
+  }, [token]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -210,6 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isInitializing,
       bootstrapError,
       retryBootstrap,
+      refreshMe,
       login,
       register,
       logout,
@@ -222,6 +234,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isInitializing,
       bootstrapError,
       retryBootstrap,
+      refreshMe,
       login,
       register,
       logout,

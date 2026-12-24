@@ -28,6 +28,18 @@ class Settings(BaseSettings):
 
     # Optional until M7 automation routes are enabled; M7 endpoints fail closed when unset.
     AUTOMATION_SECRET: str | None = None
+
+    # Transactional email & frontend links (email verification and password recovery)
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    EMAIL_VERIFICATION_EXPIRE_HOURS: int = Field(default=24, ge=1, le=168)
+    PASSWORD_RESET_EXPIRE_MINUTES: int = Field(default=30, ge=5, le=1440)
+    SMTP_HOST: str | None = None
+    SMTP_PORT: int = Field(default=587, ge=1, le=65535)
+    SMTP_USERNAME: str | None = None
+    SMTP_PASSWORD: str | None = None
+    SMTP_FROM_EMAIL: str = "no-reply@bcktrek.local"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
     SHEETS_SYNC_WEBHOOK_URL: str | None = None
     CORS_ORIGINS: list[str] = ["http://localhost:5173"]
 
@@ -73,6 +85,15 @@ class Settings(BaseSettings):
         app_env = str((info.data or {}).get("APP_ENV") or "development").lower()
         if app_env != "development" and parsed.scheme != "https":
             raise ValueError("SHEETS_SYNC_WEBHOOK_URL must use https outside development.")
+        return cleaned
+
+    @field_validator("FRONTEND_BASE_URL", mode="before")
+    @classmethod
+    def validate_frontend_base_url(cls, v: str | None) -> str:
+        cleaned = (v or "http://localhost:5173").strip().rstrip("/")
+        parsed = urlsplit(cleaned)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise ValueError("FRONTEND_BASE_URL must be a valid http or https URL.")
         return cleaned
 
     @property

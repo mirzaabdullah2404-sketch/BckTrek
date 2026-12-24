@@ -96,6 +96,7 @@ def test_all_six_tables_and_critical_indexes_registered() -> None:
     expected_tables = {
         "tenants",
         "users",
+        "auth_action_tokens",
         "plans",
         "customers",
         "subscriptions",

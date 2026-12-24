@@ -1,5 +1,6 @@
 from datetime import datetime
 import re
+from datetime import datetime
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
@@ -104,6 +105,66 @@ class UserResponse(BaseModel):
     tenant_id: uuid.UUID
     email: str
     role: str
+    email_verified: bool = False
+    email_verified_at: datetime | None = None
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=512)
+
+    @field_validator("token", mode="before")
+    @classmethod
+    def normalize_token(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or _CONTROL_CHARS_RE.search(cleaned):
+            raise ValueError("Invalid verification token.")
+        return cleaned
+
+
+class VerifyEmailResponse(BaseModel):
+    message: str
+    email_verified: bool
+    email_verified_at: datetime
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _validate_email(v)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def validate_email(cls, v: str) -> str:
+        return _validate_email(v)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=512)
+    new_password: str = Field(..., min_length=8, max_length=72)
+
+    @field_validator("token", mode="before")
+    @classmethod
+    def normalize_token(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned or _CONTROL_CHARS_RE.search(cleaned):
+            raise ValueError("Invalid password reset token.")
+        return cleaned
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, v: str) -> str:
+        return _validate_password_bytes(v)
 
 
 class WorkspaceResponse(BaseModel):
