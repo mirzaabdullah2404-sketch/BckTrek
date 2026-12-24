@@ -1,0 +1,164 @@
+{
+  "name": "M7 - Google Sheets Payment Mirror Sync",
+  "nodes": [
+    {
+      "id": "payments-webhook",
+      "name": "Payments Sync Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "payments-sheets-sync",
+        "responseMode": "responseNode"
+      }
+    },
+    {
+      "id": "verify-secret",
+      "name": "Verify X-Automation-Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [400, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "secret-env-nonempty",
+              "leftValue": "={{$env.AUTOMATION_SECRET ?? ''}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "secret-header-match",
+              "leftValue": "={{$json.headers['x-automation-secret'] ?? $json.headers['X-Automation-Secret'] ?? ''}}",
+              "rightValue": "={{$env.AUTOMATION_SECRET}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "append-sheet-row",
+      "name": "Append Row to Google Sheets Ledger",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [640, 240],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{$env.GOOGLE_SHEET_ID}}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Payments"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "payment_id": "={{$json.body.payment_id}}",
+            "tenant_id": "={{$json.body.tenant_id}}",
+            "business_name": "={{$json.body.business_name}}",
+            "paid_at": "={{$json.body.paid_at}}",
+            "student_name": "={{$json.body.student_name}}",
+            "plan_name": "={{$json.body.plan_name}}",
+            "amount": "={{$json.body.amount}}",
+            "currency": "={{$json.body.currency}}",
+            "pending_balance": "={{$json.body.pending_balance}}",
+            "payment_method": "={{$json.body.payment_method}}",
+            "source": "={{$json.body.source}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "respond-ok",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 240],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"ok\": true}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "respond-unauthorized",
+      "name": "Respond 401 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [640, 420],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"detail\": \"Unauthorized\"}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Payments Sync Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify X-Automation-Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify X-Automation-Secret": {
+      "main": [
+        [
+          {
+            "node": "Append Row to Google Sheets Ledger",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 401 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Row to Google Sheets Ledger": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

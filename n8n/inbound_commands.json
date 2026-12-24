@@ -1,0 +1,217 @@
+{
+  "name": "M7 - Inbound Owner WhatsApp Commands",
+  "nodes": [
+    {
+      "id": "whatsapp-webhook",
+      "name": "WhatsApp Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [180, 300],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-inbound-commands",
+        "responseMode": "onReceived"
+      }
+    },
+    {
+      "id": "verify-inbound-token",
+      "name": "Verify Inbound Webhook Secret",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [380, 300],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "inbound-secret-nonempty",
+              "leftValue": "={{$env.WHATSAPP_WEBHOOK_SECRET}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "inbound-secret-match",
+              "leftValue": "={{$json.headers['x-webhook-secret'] ?? $json.headers['X-Webhook-Secret'] ?? ''}}",
+              "rightValue": "={{$env.WHATSAPP_WEBHOOK_SECRET}}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "parse-and-execute",
+      "name": "Backend Parse and Execute Command",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [600, 260],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.BACKEND_BASE_URL + '/api/v1/automation/commands/parse-and-execute'}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Automation-Secret",
+              "value": "={{$env.AUTOMATION_SECRET}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ owner_whatsapp_number: $json.body.from, whatsapp_message_id: $json.body.message_id, message_text: $json.body.text }) }}"
+      }
+    },
+    {
+      "id": "send-owner-reply",
+      "name": "Send WhatsApp Reply to Owner",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [840, 180],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.WHATSAPP_SEND_URL}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{'Bearer ' + $env.WHATSAPP_TOKEN}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $('WhatsApp Webhook Trigger').item.json.body.from, text: $json.reply_text }) }}"
+      }
+    },
+    {
+      "id": "check-receipt",
+      "name": "Should Send Parent Receipt?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [840, 360],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "receipt-text-nonempty",
+              "leftValue": "={{$json.receipt_text ?? ''}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "recipient-phone-nonempty",
+              "leftValue": "={{$json.recipient_phone ?? ''}}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "send-parent-receipt",
+      "name": "Send WhatsApp Receipt to Parent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1080, 360],
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.WHATSAPP_SEND_URL}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{'Bearer ' + $env.WHATSAPP_TOKEN}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ to: $json.recipient_phone, text: $json.receipt_text }) }}"
+      }
+    }
+  ],
+  "connections": {
+    "WhatsApp Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Verify Inbound Webhook Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Inbound Webhook Secret": {
+      "main": [
+        [
+          {
+            "node": "Backend Parse and Execute Command",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Backend Parse and Execute Command": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Reply to Owner",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Should Send Parent Receipt?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Send Parent Receipt?": {
+      "main": [
+        [
+          {
+            "node": "Send WhatsApp Receipt to Parent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

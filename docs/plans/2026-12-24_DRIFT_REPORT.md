@@ -1,0 +1,8 @@
+# Drift Report — M0–M7 vs. Implementation Plan (Post-Remediation)
+
+## 2026-12-23-implementation-plan.md
+
+- **Migration Runner Configuration (`MIGRATION_DATABASE_URL`)**: `backend/.env` sets `DATABASE_URL` to `app_user` (`NOBYPASSRLS`) via Supabase Session Pooler (`aws-0-ap-south-1.pooler.supabase.com:5432`) and comments out `MIGRATION_DATABASE_URL` because migrations `0001`–`0007` are applied via Supabase MCP. Local `alembic upgrade head` requires setting `MIGRATION_DATABASE_URL` with the admin `postgres` password.
+- **Migration `0002_rls_and_index_hardening.py` `downgrade()`**: Drops the 4 added FK indexes without restoring the pre-hardening `0001` RLS policies or function grants (`0003`–`0007` have complete `downgrade()` implementations).
+- **Completion Status**: All planned milestones M0 (Foundation & RLS), M1 (Auth & Workspace Settings), M2 (Plans), M3 (Customers / Students), M4 (Subscriptions & Custom Pricing), M5 (Payments Ledger — Partial Cash), M6 (Dashboard & Basic Reports), and M7 (Automation Layer + `n8n/*.json`) are implemented.
+- **M0–M7 Drift Status**: No drift detected across M0–M7 after Round 7 remediation (`0007_automation_tables.py` + `setup_db_roles.sql` grants & unique active prompt index, `automation/{models,schemas,service,router}.py` with `PAID`/`PRICE`/`LEFT`, sibling disambiguation, former/exit settlement via WhatsApp, multi-tenant reminder window `10..12` + `reminder_logs` deduplication, pre-dispatch `db.commit()` & fail-closed Google Sheets sync in `payments/service.py`, `n8n/{inbound_commands,daily_reminders,sheets_sync}.json`, and full offline + live test coverage).
